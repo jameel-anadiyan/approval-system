@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { Modal } from '../../components/common/Modal';
+import { getExhibitionPerDayMetrics } from '../../components/requests/TypedRequestFields';
 import { usePersistedState } from '../../lib/persistedState';
 
 export const HeadExhibitionWaitlistPage: React.FC = () => {
@@ -446,6 +447,15 @@ export const HeadExhibitionWaitlistPage: React.FC = () => {
                       <div className="text-lg font-black font-display text-slate-900">
                         {formatINR(r.details?.total_budget || r.amount)}
                       </div>
+                      {(() => {
+                        const exh = getExhibitionPerDayMetrics(r);
+                        if (exh.perDayAmount <= 0) return null;
+                        return (
+                          <div className="text-[11px] font-mono font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-2 py-0.5 mt-1 inline-block">
+                            {formatINR(exh.perDayAmount)} / day ({exh.totalDays} {exh.totalDays === 1 ? 'day' : 'days'})
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
 

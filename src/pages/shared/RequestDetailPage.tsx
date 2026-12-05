@@ -10,6 +10,7 @@ import { EditBankDetailsModal } from '../../components/requests/EditBankDetailsM
 import { EditExhibitionShopModal } from '../../components/requests/EditExhibitionShopModal';
 import { RequestTimeline } from '../../components/requests/RequestTimeline';
 import { RequestDetailsPanel } from '../../components/requests/RequestDetailsPanel';
+import { getExhibitionPerDayMetrics } from '../../components/requests/TypedRequestFields';
 import { QuotationsPanel } from '../../components/requests/AssetQuotations';
 import { RouteModal } from '../../components/portals/RouteModal';
 import { ApproveModal } from '../../components/portals/ApproveModal';
@@ -1027,6 +1028,18 @@ export const RequestDetailPage: React.FC = () => {
                     </span>
                   </div>
                 )}
+                {rType === 'exhibition' && (() => {
+                  const exh = getExhibitionPerDayMetrics(request);
+                  if (exh.perDayAmount <= 0) return null;
+                  return (
+                    <div className="text-xs font-medium mt-1.5 flex items-center gap-2 flex-wrap">
+                      <span className="text-emerald-900 bg-emerald-50 px-2.5 py-0.5 rounded-md border border-emerald-200 font-mono font-bold">
+                        Per Day: {formatINR(exh.totalAmount)} ÷ {exh.totalDays}{' '}
+                        {exh.totalDays === 1 ? 'day' : 'days'} = {formatINR(exh.perDayAmount)} / day
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
               {isHighValue && (
                 <div className="text-right">

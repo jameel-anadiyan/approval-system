@@ -325,7 +325,45 @@ export function exhibitionCalc(f: ExhibitionForm) {
     : (f.gst_invoice ? (num(f.gst_rate) || 18) : 0);
   const suggestedBudget = total + num(f.voucher_1000_qty) * 1000 + num(f.voucher_500_qty) * 500 + num(f.other_costs);
   const budget = f.total_budget.trim() ? num(f.total_budget) : suggestedBudget;
-  return { excl, pct, gst, total, roundOff, suggestedBudget, budget };
+  const days =
+    f.daily_schedules.length > 0
+      ? f.daily_schedules.length
+      : f.total_days > 0
+      ? f.total_days
+      : generateDailySchedules(f.event_start, f.event_end).length;
+  const perDay = days > 0 && total > 0 ? Math.round((total / days) * 100) / 100 : 0;
+  const budgetPerDay = days > 0 && budget > 0 ? Math.round((budget / days) * 100) / 100 : 0;
+  return { excl, pct, gst, total, roundOff, suggestedBudget, budget, days, perDay, budgetPerDay };
+}
+
+/**
+ * Computes total amount, event days, and per-day event cost for any Exhibition / Event request.
+ */
+export function getExhibitionPerDayMetrics(request: {
+  amount?: number | null;
+  details?: RequestDetails | null;
+}): {
+  totalAmount: number;
+  totalDays: number;
+  perDayAmount: number;
+  totalBudget: number;
+  budgetPerDay: number;
+} {
+  const d = request.details ?? {};
+  const rawSchedules = Array.isArray(d.daily_schedules)
+    ? (d.daily_schedules as ExhibitionDaySchedule[])
+    : [];
+  const schedules =
+    rawSchedules.length > 0 ? rawSchedules : generateDailySchedules(d.event_start, d.event_end);
+  const rawDays = schedules.length > 0 ? schedules.length : Number(d.total_days || 0);
+  const totalDays = rawDays >= 1 ? rawDays : 1;
+  const totalAmount = Number(d.total_incl_gst ?? request.amount ?? 0);
+  const perDayAmount =
+    totalDays > 0 && totalAmount > 0 ? Math.round((totalAmount / totalDays) * 100) / 100 : 0;
+  const totalBudget = Number(d.total_budget ?? totalAmount ?? 0);
+  const budgetPerDay =
+    totalDays > 0 && totalBudget > 0 ? Math.round((totalBudget / totalDays) * 100) / 100 : 0;
+  return { totalAmount, totalDays, perDayAmount, totalBudget, budgetPerDay };
 }
 
 export function validateExhibition(
@@ -383,6 +421,7 @@ export const toExhibitionDetails = (f: ExhibitionForm): RequestDetails => {
     gst_amount: c.gst,
     round_off: c.roundOff,
     total_incl_gst: c.total,
+    per_day_amount: totalDays > 0 && c.total > 0 ? Math.round((c.total / totalDays) * 100) / 100 : 0,
     payment_mode_due: f.payment_mode_due.trim() || null,
     organiser_gstin: f.organiser_gstin.trim() || null,
     gst_invoice: !!f.gst_invoice, provides: f.provides, provides_other: f.provides_other.trim() || null,
@@ -684,13 +723,14 @@ export const ExhibitionFields: React.FC<{
                 ))}
               </div>
 
-              <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-indigo-950 text-white text-xs font-bold shadow-xs">
+              <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-indigo-950 text-white text-xs font-bold shadow-xs flex-wrap">
                 <span className="flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                   <span>Total Event Duration:</span>
                 </span>
                 <span className="text-amber-300 font-extrabold text-sm font-display">
                   {value.total_days} Day(s) · {value.total_hours.toFixed(1)} Hours Total
+                  {c.perDay > 0 ? ` · ${formatINR(c.perDay)} / day` : ''}
                 </span>
               </div>
             </div>
@@ -768,6 +808,37 @@ export const ExhibitionFields: React.FC<{
           />
         </div>
 
+        {c.total > 0 && (
+          <div className="sm:col-span-2">
+            {c.days > 0 ? (
+              <div
+                id="exhibition-per-day-indicator"
+                className="p-3.5 rounded-xl bg-linear-to-r from-indigo-50 via-emerald-50/70 to-indigo-50/80 border border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-2xs"
+              >
+                <div>
+                  <div className="text-xs font-extrabold text-indigo-950 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>Per-Day Event Amount (Calculated)</span>
+                  </div>
+                  <div className="text-[11px] font-mono font-semibold text-slate-600 mt-0.5">
+                    {formatINR(c.total)} ÷ {c.days} {c.days === 1 ? 'day' : 'days'} ={' '}
+                    <strong className="text-emerald-800">{formatINR(c.perDay)} / day</strong>
+                  </div>
+                </div>
+                <div className="sm:text-right shrink-0">
+                  <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-mono font-extrabold text-sm shadow-xs">
+                    {formatINR(c.perDay)} / day
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="p-2.5 rounded-xl bg-amber-50/80 border border-amber-200 text-[11px] text-amber-900 font-medium">
+                Select the Event Start &amp; End Date in Section 1 above to calculate the per-day event amount.
+              </div>
+            )}
+          </div>
+        )}
+
         {field('payment_mode_due', 'Payment Mode & Due Date')}
         {field('organiser_gstin', 'Organiser GSTIN')}
       </Section>
@@ -820,6 +891,11 @@ export const ExhibitionFields: React.FC<{
             className={`${inputCls} font-semibold`} />
           <span className="text-[11px] text-slate-500 mt-1 block">
             Leave empty to use {formatINR(c.suggestedBudget)} (sponsorship + vouchers + other costs).
+            {c.days > 0 && c.budget > 0 && c.budget !== c.total && (
+              <span className="font-semibold text-indigo-700 ml-1">
+                · Total budget per day: {formatINR(c.budget)} ÷ {c.days} {c.days === 1 ? 'day' : 'days'} = {formatINR(c.budgetPerDay)} / day
+              </span>
+            )}
           </span>
         </div>
       </Section>

@@ -603,6 +603,9 @@ function formSections(r: any, submitted: string, files: any[] = []): { subtitle:
       ? d.conducting_shop_name.trim()
       : "Not Assigned";
     const schedules = Array.isArray(d.daily_schedules) ? d.daily_schedules : [];
+    const totalDays = schedules.length > 0 ? schedules.length : Math.max(1, Number(d.total_days || 1));
+    const totalInclGst = Number(d.total_incl_gst ?? r.amount ?? 0);
+    const perDayAmt = totalDays > 0 && totalInclGst > 0 ? Math.round((totalInclGst / totalDays) * 100) / 100 : 0;
     const scheduleSummary = schedules.length > 0
       ? `${schedules.length} Day(s) (${Number(d.total_hours || 0).toFixed(1)} hrs total) · ${schedules.map((s: any) => `Day ${s.day_number || ''} [${s.date}]: ${s.from_time}-${s.to_time} (${s.hours}h)`).join(', ')}`
       : txt(d.event_dates);
@@ -625,7 +628,9 @@ function formSections(r: any, submitted: string, files: any[] = []): { subtitle:
           ["Amount (excl. GST)", money(d.amount_excl_gst)],
           [d.gst_pct ? `GST Amount (~${Number(d.gst_pct)}%)` : "GST Amount", money(d.gst_amount)],
           ...(d.round_off ? [["Round-off (nearest Rs. 1)", money(d.round_off)]] : []),
-          ["Total incl. GST", money(d.total_incl_gst)], ["Payment Mode & Due Date", txt(d.payment_mode_due)],
+          ["Total incl. GST", money(totalInclGst)],
+          ["Per-Day Event Amount", `${money(perDayAmt)} / day (${money(totalInclGst)} / ${totalDays} ${totalDays === 1 ? "day" : "days"})`],
+          ["Payment Mode & Due Date", txt(d.payment_mode_due)],
           ["Organiser GSTIN", txt(d.organiser_gstin)], ["GST Invoice Provided", d.gst_invoice ? "Yes" : "No"],
         ] },
         { title: "3  Event team will provide", text: provides.length ? provides.join("  ·  ") : "—" },

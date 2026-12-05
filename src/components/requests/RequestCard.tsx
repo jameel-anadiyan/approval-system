@@ -10,6 +10,7 @@ import { ChevronRight, Paperclip, Mic, ShieldAlert, Store, UserCheck, HelpCircle
 import { BillMissingBanner } from './BillMissingBanner';
 import { ChangeRouteModal } from '../portals/ChangeRouteModal';
 import { DocumentPreviewModal, type DocumentPreviewItem } from './DocumentPreviewModal';
+import { getExhibitionPerDayMetrics } from './TypedRequestFields';
 
 interface RequestCardProps {
   request: RequestRecord;
@@ -310,6 +311,34 @@ export const RequestCard: React.FC<RequestCardProps> = ({
           <BillMissingBanner request={request} compact />
         </div>
       )}
+
+      {/* Exhibition Per-Day Metrics Strip on Card */}
+      {rType === 'exhibition' && (() => {
+        const exh = getExhibitionPerDayMetrics(request);
+        if (exh.perDayAmount <= 0) return null;
+        return (
+          <div className="rounded-xl bg-indigo-50/80 border border-indigo-200/90 p-2 sm:p-2.5 my-0.5 grid grid-cols-3 gap-1.5 sm:gap-2 text-center shadow-2xs">
+            <div className="min-w-0 bg-white/85 rounded-lg p-1 border border-indigo-100">
+              <span className="text-[10px] uppercase font-bold text-slate-400 block truncate">Total Event</span>
+              <span className="text-xs font-bold text-slate-800 truncate block">
+                {formatINR(exh.totalAmount)}
+              </span>
+            </div>
+            <div className="min-w-0 bg-white/85 rounded-lg p-1 border border-indigo-100">
+              <span className="text-[10px] uppercase font-bold text-slate-400 block truncate">Duration</span>
+              <span className="text-xs font-bold text-indigo-800 truncate block">
+                {exh.totalDays} {exh.totalDays === 1 ? 'Day' : 'Days'}
+              </span>
+            </div>
+            <div className="min-w-0 bg-emerald-50 rounded-lg p-1 border border-emerald-200">
+              <span className="text-[10px] uppercase font-extrabold text-emerald-800 block truncate">Per Day</span>
+              <span className="text-xs font-black text-emerald-900 truncate block font-mono">
+                {formatINR(exh.perDayAmount)}
+              </span>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Discount Metrics Strip on Card: Before, After, Percentage, and Discount Value */}
       {isDiscount && (

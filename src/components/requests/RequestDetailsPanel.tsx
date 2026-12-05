@@ -12,7 +12,7 @@ import {
 } from '../../lib/formatters';
 import { Percent, CalendarDays, Package, ArrowLeftRight, ArrowRight, FileCheck, Pencil, Store, Wallet, UserCheck, Building2, ShieldCheck, Clock, Sparkles } from 'lucide-react';
 import type { ExhibitionDaySchedule } from '../../types/database';
-import { generateDailySchedules } from './TypedRequestFields';
+import { generateDailySchedules, getExhibitionPerDayMetrics } from './TypedRequestFields';
 
 const Row: React.FC<{ label: string; value?: React.ReactNode; wide?: boolean }> = ({ label, value, wide }) =>
   value === undefined || value === null || value === '' ? null : (
@@ -500,6 +500,7 @@ export const RequestDetailsPanel: React.FC<{
       : generateDailySchedules(d.event_start, d.event_end);
     const totalDays = schedules.length > 0 ? schedules.length : Number(d.total_days || 1);
     const totalHours = schedules.reduce((s, row) => s + (Number(row.hours) || 0), 0) || Number(d.total_hours || 0);
+    const exhMetrics = getExhibitionPerDayMetrics(request);
 
     return (
       <div className="bg-white rounded-2xl border border-brand-200 p-5 sm:p-6 shadow-xs divide-y divide-slate-100">
@@ -524,13 +525,18 @@ export const RequestDetailsPanel: React.FC<{
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="px-3 py-1 rounded-full bg-indigo-600 text-white text-xs font-extrabold shadow-xs flex items-center gap-1.5">
                   <Sparkles className="w-3 h-3 text-amber-300" />
                   <span>{totalDays} Day{totalDays === 1 ? '' : 's'}</span>
                   <span>•</span>
                   <span>{totalHours.toFixed(1)} Hours Total</span>
                 </span>
+                {exhMetrics.perDayAmount > 0 && (
+                  <span className="px-3 py-1 rounded-full bg-emerald-600 text-white text-xs font-extrabold font-mono shadow-xs">
+                    {formatINR(exhMetrics.perDayAmount)} / day
+                  </span>
+                )}
               </div>
             </div>
 
@@ -628,6 +634,23 @@ export const RequestDetailsPanel: React.FC<{
           <Row label={`GST Amount${d.gst_pct ? ` (~${d.gst_pct}%)` : ''}`} value={money(d.gst_amount)} />
           {d.round_off ? <Row label="Round-off" value={d.round_off > 0 ? `+${money(d.round_off)}` : money(d.round_off)} /> : null}
           <Row label="Total (incl. GST)" value={money(d.total_incl_gst ?? request.amount)} />
+          {exhMetrics.perDayAmount > 0 && (
+            <div className="col-span-2 p-3 rounded-xl bg-linear-to-r from-emerald-50/90 via-indigo-50/60 to-emerald-50/80 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-900 block">
+                  Per-Day Event Amount
+                </span>
+                <span className="text-xs font-mono font-semibold text-slate-700 mt-0.5 block">
+                  {formatINR(exhMetrics.totalAmount)} ÷ {exhMetrics.totalDays}{' '}
+                  {exhMetrics.totalDays === 1 ? 'day' : 'days'} ={' '}
+                  <strong className="text-emerald-800">{formatINR(exhMetrics.perDayAmount)} / day</strong>
+                </span>
+              </div>
+              <span className="inline-flex items-center px-3 py-1 rounded-lg bg-emerald-600 text-white font-mono font-extrabold text-xs sm:text-sm self-start sm:self-auto shadow-2xs">
+                {formatINR(exhMetrics.perDayAmount)} / day
+              </span>
+            </div>
+          )}
           <Row label="Payment mode & due date" value={d.payment_mode_due} />
           <Row label="Organiser GSTIN" value={d.organiser_gstin} />
           <Row label="GST invoice" value={d.gst_invoice === undefined ? undefined : d.gst_invoice ? 'Yes' : 'No'} />

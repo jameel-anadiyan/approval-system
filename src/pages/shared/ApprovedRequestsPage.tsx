@@ -28,6 +28,7 @@ import { isDisbursementAssociated, isNonCashRequestType } from '../../types/data
 import { useDirectory } from '../../lib/directory';
 import { AssignEntryAccountModal } from '../../components/portals/AssignEntryAccountModal';
 import { SignedDocPreviewModal } from '../../components/requests/SignedDocPreviewModal';
+import { getExhibitionPerDayMetrics } from '../../components/requests/TypedRequestFields';
 import { downloadSignedPacket } from '../../lib/files';
 import { usePersistedState } from '../../lib/persistedState';
 import type { RequestRecord } from '../../types/database';
@@ -523,6 +524,15 @@ export const ApprovedRequestsPage: React.FC = () => {
                           formatINR(req.amount)
                         )}
                       </div>
+                      {t === 'exhibition' && (() => {
+                        const exh = getExhibitionPerDayMetrics(req);
+                        if (exh.perDayAmount <= 0) return null;
+                        return (
+                          <div className="text-[10px] font-mono font-bold text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 mt-1">
+                            {formatINR(exh.perDayAmount)}/day · {exh.totalDays}d
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
 

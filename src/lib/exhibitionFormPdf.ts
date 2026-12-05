@@ -258,7 +258,7 @@ export async function generateExhibitionFormPdf(
     page.drawText('DURATION (HOURS)', { x: margin + 400, y: tableHeaderY + 2, size: 7.8, font: bold, color: theme.primary });
     y -= 17;
 
-    schedules.slice(0, 10).forEach((s, idx) => {
+    schedules.slice(0, 8).forEach((s, idx) => {
       const isAlt = idx % 2 === 1;
       if (isAlt) {
         page.drawRectangle({
@@ -336,12 +336,19 @@ export async function generateExhibitionFormPdf(
 
   // Section 3: Sponsorship Financials
   drawSectionHeader('3. SPONSORSHIP & FINANCIALS');
+  const totalInclGst = Number(d.total_incl_gst || req.amount || 0);
+  const perDayAmount = totalDays > 0 && totalInclGst > 0 ? Math.round((totalInclGst / totalDays) * 100) / 100 : 0;
   drawRow('Amount (excl. GST)', `Rs. ${Number(d.amount_excl_gst || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, false);
   drawRow(`GST Amount${d.gst_pct ? ` (~${Number(d.gst_pct)}%)` : ''}`, `Rs. ${Number(d.gst_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, true);
   if (d.round_off) {
     drawRow('Round-off (nearest Rs. 1)', `Rs. ${Number(d.round_off) > 0 ? '+' : ''}${Number(d.round_off).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, false);
   }
-  drawRow('Total (incl. GST)', `Rs. ${Number(d.total_incl_gst || req.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, true);
+  drawRow('Total (incl. GST)', `Rs. ${totalInclGst.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, true);
+  drawRow(
+    'Per-Day Event Amount',
+    `Rs. ${perDayAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })} / day  (Rs. ${totalInclGst.toLocaleString('en-IN', { minimumFractionDigits: 2 })} / ${totalDays} ${totalDays === 1 ? 'day' : 'days'})`,
+    false
+  );
   drawRow('Payment Mode & Due Date', String(d.payment_mode_due || 'As per agreement'), true);
   drawRow('Organiser GSTIN', String(d.organiser_gstin || 'Unregistered / Not Provided'), false);
   drawRow('GST Invoice Provided', d.gst_invoice ? 'Yes — Tax invoice provided' : 'No', true);

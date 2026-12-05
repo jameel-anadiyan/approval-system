@@ -120,6 +120,7 @@ export interface ExhibitionDetails {
   gst_amount?: number;
   round_off?: number;
   total_incl_gst?: number;
+  per_day_amount?: number | null;
   payment_mode_due?: string | null;
   organiser_gstin?: string | null;
   gst_invoice?: boolean;
