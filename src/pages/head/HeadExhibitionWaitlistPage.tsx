@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { Modal } from '../../components/common/Modal';
+import { ExhibitionHistoryCardTrigger } from '../../components/requests/ExhibitionHistoryBanner';
 import { getExhibitionPerDayMetrics } from '../../components/requests/TypedRequestFields';
 import { usePersistedState } from '../../lib/persistedState';
 
@@ -458,6 +459,8 @@ export const HeadExhibitionWaitlistPage: React.FC = () => {
                       })()}
                     </div>
                   </div>
+
+                  <ExhibitionHistoryCardTrigger request={r} />
 
                   {/* Quota Conflict Details */}
                   <div className="p-3 bg-rose-50/70 border border-rose-200/90 rounded-xl text-xs flex items-start gap-2.5 text-rose-950">

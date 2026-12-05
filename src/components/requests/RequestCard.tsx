@@ -8,6 +8,7 @@ import { canHeadChangeRoute } from '../../lib/workflow';
 import { StatusBadge, TypeBadge } from '../common/StatusBadge';
 import { ChevronRight, Paperclip, Mic, ShieldAlert, Store, UserCheck, HelpCircle, Tag, Trash2, PackageCheck, Truck, Landmark, Banknote, AlertTriangle, ArrowLeftRight, Clock, Users, Eye } from 'lucide-react';
 import { BillMissingBanner } from './BillMissingBanner';
+import { ExhibitionHistoryCardTrigger } from './ExhibitionHistoryBanner';
 import { ChangeRouteModal } from '../portals/ChangeRouteModal';
 import { DocumentPreviewModal, type DocumentPreviewItem } from './DocumentPreviewModal';
 import { getExhibitionPerDayMetrics } from './TypedRequestFields';
@@ -339,6 +340,7 @@ export const RequestCard: React.FC<RequestCardProps> = ({
           </div>
         );
       })()}
+      {rType === 'exhibition' && <ExhibitionHistoryCardTrigger request={request} />}
 
       {/* Discount Metrics Strip on Card: Before, After, Percentage, and Discount Value */}
       {isDiscount && (

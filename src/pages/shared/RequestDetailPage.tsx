@@ -68,6 +68,7 @@ import { useEntryLock } from '../../lib/entryLock';
 import { isPaymentUserAllowedForEntry, isEntryAssociatedWithPaymentUser } from '../../lib/disbursementRouting';
 import { SignedDocPreviewModal } from '../../components/requests/SignedDocPreviewModal';
 import { BillMissingBanner } from '../../components/requests/BillMissingBanner';
+import { ExhibitionHistoryBanner } from '../../components/requests/ExhibitionHistoryBanner';
 import { MarkBillMissingModal } from '../../components/portals/MarkBillMissingModal';
 import { downloadStoredFile } from '../../lib/files';
 import { sendApprovalWhatsAppNotification } from '../../lib/whatsapp';
@@ -987,6 +988,8 @@ export const RequestDetailPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {rType === 'exhibition' && <ExhibitionHistoryBanner request={request} />}
 
       {/* Main 2-Column Responsive Layout (Stacked on mobile, 2-column on desktop) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
