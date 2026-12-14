@@ -14,7 +14,7 @@ interface CancelApprovalModalProps {
   onCancel: (reason: string, voice: ActionVoice | null) => Promise<void>;
 }
 
-/** Owner Head cancels an approved request before it has been fully paid. */
+/** Authorized Head, Admin, Regional Head, or Requester (before disbursement) cancels an approved request. */
 export const CancelApprovalModal: React.FC<CancelApprovalModalProps> = ({ isOpen, onClose, request, onCancel }) => {
   const [reason, setReason] = useState('');
   const [voice, setVoice] = useState<ActionVoice | null>(null);
@@ -57,7 +57,7 @@ export const CancelApprovalModal: React.FC<CancelApprovalModalProps> = ({ isOpen
           <ul className="list-disc pl-5 space-y-0.5 text-rose-800">
             <li>The approval {request.approval_no ? <strong>{request.approval_no}</strong> : null} and its signed documents become void.</li>
             {!isNoPayment && <li>Disbursement can no longer record payments against it.</li>}
-            <li>The requester{!isNoPayment ? ', Disbursement' : ''} and your department are notified.</li>
+            <li>The requester, Department Head, Admin{!isNoPayment ? ', and Disbursement' : ''} are notified.</li>
           </ul>
         </div>
 

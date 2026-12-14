@@ -359,4 +359,83 @@ export function canUserApproveRequest(
   return { canApprove: true };
 }
 
+/**
+ * True when any cash/bank payment, adjustment settlement, or stock transfer completion
+ * has already occurred on `r`. Unpaid disbursement entries (`pending`, `pending_approval`,
+ * `approved`, `on_hold`, `rejected`, `cancelled` with `paid_amount = 0`) do NOT count as
+ * disbursed yet because `cancel_approved_request` automatically cancels unpaid entries.
+ */
+export function hasAnyDisbursementHappened(r: RequestRecord): boolean {
+  if (!r) return false;
+  if (r.status === 'paid') return true;
+  if (Number(r.paid_amount || 0) > 0) return true;
+  if ((r.payments || []).some((p) => Number(p.amount || 0) > 0)) return true;
+  if (
+    (r.disbursement_entries || []).some(
+      (e) => e.status !== 'cancelled' && (e.status === 'paid' || Number(e.paid_amount || 0) > 0)
+    )
+  ) {
+    return true;
+  }
+  if (r.request_type === 'stock_transfer' && Boolean(r.transfer_completed_at)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Who can cancel an approved request (`status === 'approved'`):
+ * - Admin: any approved request before full payment (`status !== 'paid'`)
+ * - Department Head: owner head, department head, approver (`decided_by`), reviewer (`reviewed_by`),
+ *   requester head, or any head who approved/forwarded it in workflow actions
+ * - Requester or Assigned Regional Head: allowed strictly when NO disbursement/payment has happened yet
+ */
+export function canUserCancelApprovedRequest(r: RequestRecord, me: Me): boolean {
+  if (!me || !me.role || !r) return false;
+  if (r.status !== 'approved') return false;
+  if (r.request_type === 'stock_transfer' && Boolean(r.transfer_completed_at)) return false;
+
+  if (me.role === 'admin') return true;
+
+  if (me.role === 'head') {
+    if (r.owner_head_id === me.id) return true;
+    if (Boolean(me.department_id) && r.department_id === me.department_id) return true;
+    if (r.decided_by === me.id) return true;
+    if (r.reviewed_by === me.id) return true;
+    if (r.requester_id === me.id) return true;
+    if (
+      (r.actions || []).some(
+        (a) => a.actor_id === me.id && (a.action === 'approved' || a.action === 'forwarded')
+      )
+    ) {
+      return true;
+    }
+  }
+
+  // Before any disbursement happens, the requester or assigned Regional Head may also cancel
+  if (!hasAnyDisbursementHappened(r)) {
+    if (r.requester_id === me.id) return true;
+    if (me.role === 'regional_head' && r.regional_head_id === me.id) return true;
+  }
+
+  return false;
+}
+
+/**
+ * True when the requester (`r.requester_id === me.id`) can cancel/withdraw their unapproved request
+ * across any pre-approval or returned status.
+ */
+export function canRequesterWithdrawPendingRequest(r: RequestRecord, me: Me): boolean {
+  if (!me || !r || r.requester_id !== me.id) return false;
+  return (
+    r.status === 'submitted' ||
+    r.status === 'pending_regional_review' ||
+    r.status === 'pending_head_review' ||
+    r.status === 'pending_head_approval' ||
+    r.status === 'pending_admin_approval' ||
+    r.status === 'returned'
+  );
+}
+
+
 

@@ -5128,22 +5128,24 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const cancelApprovedRequest = async (id: string, reason: string, voice?: ActionVoice | null): Promise<Result> => {
     if (!user) return { success: false, error: 'Must be logged in' };
     const r = requests.find((x) => x.id === id);
-    if (!r) return { success: false, error: 'Request not found' };
     if (isBackendConnected) {
       try {
         await uploadActionVoice(id, voice);
         const { error } = await supabase.rpc('cancel_approved_request', { p_request_id: id, p_reason: reason });
         if (error) throw error;
         await loadRequests(true);
-        sendCancellationWhatsAppNotification(r, reason, user.full_name).catch((e) =>
-          console.warn('Cancellation WhatsApp notification failed:', e)
-        );
+        if (r) {
+          sendCancellationWhatsAppNotification(r, reason, user.full_name).catch((e) =>
+            console.warn('Cancellation WhatsApp notification failed:', e)
+          );
+        }
         return { success: true };
       } catch (err: unknown) {
         await loadRequests(true);
         return { success: false, error: errMsg(err) };
       }
     }
+    if (!r) return { success: false, error: 'Request not found' };
     // Mock mode
     if (r.status !== 'approved') return { success: false, error: 'Only approved requests can be cancelled' };
     const now = new Date().toISOString();

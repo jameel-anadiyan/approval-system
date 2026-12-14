@@ -24,6 +24,8 @@ import {
   canHeadChangeRoute,
   canHeadChangeRouteToA,
   canHeadChangeRouteToB,
+  canUserCancelApprovedRequest,
+  canRequesterWithdrawPendingRequest,
 } from '../../lib/workflow';
 import { supabase } from '../../lib/supabase';
 import { MarkPaidModal } from '../../components/portals/MarkPaidModal';
@@ -133,6 +135,7 @@ export const RequestDetailPage: React.FC = () => {
     approveRequest,
     markAsPaid,
     addDisbursementEntry,
+    cancelDisbursementEntry,
     editRejectedDisbursementEntry,
     cancelApprovedRequest,
     selectQuote,
@@ -522,11 +525,9 @@ export const RequestDetailPage: React.FC = () => {
   const isPendingDisbursementClarification =
     request.status === 'approved' &&
     latestClarification?.status === 'pending_head';
-  // Owner Head (or current head of the request's department) may cancel any time before full payment.
-  const canCancelApproval =
-    role === 'head' &&
-    request.status === 'approved' &&
-    (request.owner_head_id === user?.id || (Boolean(user?.department_id) && user?.department_id === request.department_id));
+  // Admin, associated Head, or (when zero disbursement has happened) Requester / Regional Head can cancel an approved request.
+  const canCancelApproval = canUserCancelApprovedRequest(request, user);
+  const canWithdrawPending = canRequesterWithdrawPendingRequest(request, user);
   const originalDocs = (request.files || []).filter((f) => f.kind === 'document' && !f.clarification_id);
   // Regional Head: forward to clerk or return (never approve / reject).
   const canRegionalAct =
@@ -573,6 +574,12 @@ export const RequestDetailPage: React.FC = () => {
     } finally {
       setBusy(false);
       actionLockRef.current = false;
+    }
+  };
+
+  const handleWithdrawRequest = async () => {
+    if (confirm('Are you sure you want to cancel / withdraw this request?')) {
+      await runInline(() => withdrawRequest(request.id), 'Request cancelled / withdrawn.');
     }
   };
 
@@ -678,6 +685,32 @@ export const RequestDetailPage: React.FC = () => {
             >
               <Users className="w-4 h-4" />
               <span>Request Other Head</span>
+            </button>
+          )}
+          {canCancelApproval && (
+            <button
+              type="button"
+              id="cancel-approval-header-btn"
+              onClick={() => setModalState('cancel')}
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow-md shadow-rose-200 transition-all shrink-0 cursor-pointer disabled:opacity-50"
+              title="Cancel this approval and void its signed documents"
+            >
+              <Ban className="w-4 h-4" />
+              <span>Cancel Approval</span>
+            </button>
+          )}
+          {!canCancelApproval && canWithdrawPending && (
+            <button
+              type="button"
+              id="withdraw-request-header-btn"
+              onClick={handleWithdrawRequest}
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold text-xs shadow-xs transition-all shrink-0 cursor-pointer disabled:opacity-50"
+              title="Cancel and withdraw this unapproved request"
+            >
+              <XCircle className="w-4 h-4 text-rose-600" />
+              <span>Cancel / Withdraw</span>
             </button>
           )}
           {role === 'admin' && (
@@ -1998,6 +2031,31 @@ export const RequestDetailPage: React.FC = () => {
                                     <span>Pending</span>
                                   </span>
                                 )}
+                                {(isEntryOnly || role === 'admin') &&
+                                  request.status === 'approved' &&
+                                  !isEntryPaid &&
+                                  Number(ent.paid_amount || 0) <= 0 &&
+                                  ent.status !== 'cancelled' && (
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={async () => {
+                                        const reason = window.prompt(
+                                          `Cancel Entry #${ent.entry_no} (${formatINR(Number(ent.amount || 0))})?\nOptional reason:`
+                                        );
+                                        if (reason === null) return;
+                                        await runInline(
+                                          () => cancelDisbursementEntry(ent.id, reason),
+                                          `Disbursement Entry #${ent.entry_no} cancelled.`
+                                        );
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px] transition-colors cursor-pointer disabled:opacity-50"
+                                      title="Cancel and remove this unpaid disbursement entry"
+                                    >
+                                      <Ban className="w-3 h-3" />
+                                      <span>Cancel Entry</span>
+                                    </button>
+                                  )}
                               </div>
                             </div>
 
@@ -2327,27 +2385,16 @@ export const RequestDetailPage: React.FC = () => {
               </button>
             )}
 
-            {isOwner && (
-              request.status === 'submitted' ||
-              request.status === 'pending_regional_review' ||
-              request.status === 'returned' ||
-              (role === 'head' &&
-                (request.status === 'pending_admin_approval' ||
-                  (canSelfApproveAsHead && request.status === 'pending_head_approval')))
-            ) && (
+            {canWithdrawPending && (
               <button
                 type="button"
                 id="withdraw-request"
                 disabled={busy}
-                onClick={async () => {
-                  if (confirm('Are you sure you want to withdraw this request?')) {
-                    await runInline(() => withdrawRequest(request.id), 'Request withdrawn.');
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 font-semibold text-xs hover:bg-slate-50 disabled:opacity-50"
+                onClick={handleWithdrawRequest}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 font-semibold text-xs hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
               >
-                <XCircle className="w-3.5 h-3.5 text-slate-400" />
-                <span>Withdraw</span>
+                <XCircle className="w-3.5 h-3.5 text-rose-600" />
+                <span>Cancel / Withdraw</span>
               </button>
             )}
 
@@ -2568,6 +2615,24 @@ export const RequestDetailPage: React.FC = () => {
                   <span>Approve & Digital Sign</span>
                 </button>
               </>
+            )}
+
+            {/* Admin or Owning Head Cancel/Reject on pending unapproved stages not covered above */}
+            {((role === 'admin' &&
+              (request.status === 'submitted' ||
+                request.status === 'pending_regional_review' ||
+                request.status === 'pending_head_review' ||
+                request.status === 'pending_head_approval')) ||
+              (isOwningHead && !isOwner && request.status === 'pending_admin_approval')) && (
+              <button
+                type="button"
+                id="reject-pending-request-btn"
+                onClick={() => setModalState('reject')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-rose-200 text-rose-700 bg-rose-50 font-semibold text-xs hover:bg-rose-100 cursor-pointer"
+              >
+                <XCircle className="w-3.5 h-3.5" />
+                <span>Cancel / Reject Request</span>
+              </button>
             )}
 
             {/* Admin Delete Action (Available on any status) */}

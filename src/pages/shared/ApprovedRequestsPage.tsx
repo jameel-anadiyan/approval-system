@@ -20,13 +20,15 @@ import {
   ShieldCheck,
   Banknote,
   UserCheck,
+  Ban,
   X,
 } from 'lucide-react';
 import { EmptyState } from '../../components/common/EmptyState';
-import { canUserViewApprovedRequest } from '../../lib/workflow';
+import { canUserViewApprovedRequest, canUserCancelApprovedRequest } from '../../lib/workflow';
 import { isDisbursementAssociated, isNonCashRequestType } from '../../types/database';
 import { useDirectory } from '../../lib/directory';
 import { AssignEntryAccountModal } from '../../components/portals/AssignEntryAccountModal';
+import { CancelApprovalModal } from '../../components/portals/CancelApprovalModal';
 import { SignedDocPreviewModal } from '../../components/requests/SignedDocPreviewModal';
 import { getExhibitionPerDayMetrics } from '../../components/requests/TypedRequestFields';
 import { downloadSignedPacket } from '../../lib/files';
@@ -37,7 +39,7 @@ type DatePreset = 'all' | 'today' | '7d' | '30d' | '90d' | 'custom';
 
 export const ApprovedRequestsPage: React.FC = () => {
   const { user, role, isBackendConnected } = useAuth();
-  const { requests } = useRequests();
+  const { requests, cancelApprovedRequest } = useRequests();
   const dir = useDirectory();
   const navigate = useNavigate();
 
@@ -49,6 +51,7 @@ export const ApprovedRequestsPage: React.FC = () => {
   const [fromDate, setFromDate] = usePersistedState<string>('approved-requests:fromDate', '');
   const [toDate, setToDate] = usePersistedState<string>('approved-requests:toDate', '');
   const [assignTarget, setAssignTarget] = useState<RequestRecord | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<RequestRecord | null>(null);
   const [previewSignedDoc, setPreviewSignedDoc] = useState<{
     path: string;
     name: string;
@@ -606,6 +609,20 @@ export const ApprovedRequestsPage: React.FC = () => {
                     {req.request_no || 'REQ'}
                   </span>
                   <div className="flex items-center gap-2 flex-wrap">
+                    {canUserCancelApprovedRequest(req, user) && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCancelTarget(req);
+                        }}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs transition-colors cursor-pointer"
+                        title="Cancel this approval"
+                      >
+                        <Ban className="w-3.5 h-3.5 text-rose-600" />
+                        <span>Cancel</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={(e) => {
@@ -661,6 +678,19 @@ export const ApprovedRequestsPage: React.FC = () => {
           isOpen={true}
           onClose={() => setAssignTarget(null)}
           request={assignTarget}
+        />
+      )}
+
+      {/* Cancel Approval Modal */}
+      {cancelTarget && (
+        <CancelApprovalModal
+          isOpen={true}
+          onClose={() => setCancelTarget(null)}
+          request={cancelTarget}
+          onCancel={async (reason, voice) => {
+            const res = await cancelApprovedRequest(cancelTarget.id, reason, voice);
+            if (!res.success) throw new Error(res.error || 'Failed to cancel approval');
+          }}
         />
       )}
 

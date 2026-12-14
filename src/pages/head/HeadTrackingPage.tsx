@@ -17,7 +17,9 @@ import {
   STATUS_META,
 } from '../../lib/formatters';
 import { SignedDocPreviewModal } from '../../components/requests/SignedDocPreviewModal';
+import { CancelApprovalModal } from '../../components/portals/CancelApprovalModal';
 import { RequestTimeline } from '../../components/requests/RequestTimeline';
+import { canUserCancelApprovedRequest } from '../../lib/workflow';
 import {
   Search,
   Compass,
@@ -41,11 +43,12 @@ import {
   FileCheck2,
   Users,
   Percent,
+  Ban,
 } from 'lucide-react';
 
 export const HeadTrackingPage: React.FC = () => {
   const { user } = useAuth();
-  const { requests } = useRequests();
+  const { requests, cancelApprovedRequest } = useRequests();
   const dir = useDirectory();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -63,6 +66,7 @@ export const HeadTrackingPage: React.FC = () => {
   const [searchError, setSearchError] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [previewSignedDoc, setPreviewSignedDoc] = useState<{ path: string; name: string } | null>(null);
+  const [showCancelModal, setShowCancelModal] = useState(false);
 
   // Queue counts for in-page switcher tabs
   const toApproveQueue = requests.filter(
@@ -577,8 +581,27 @@ export const HeadTrackingPage: React.FC = () => {
                 </h2>
               </div>
 
-              {/* Action Buttons: Copy ID, Preview Signed Doc */}
+              {/* Action Buttons: Open Request, Cancel Approval, Copy ID, Preview Signed Doc */}
               <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  to={`/requests/${activeRequest.id}`}
+                  className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold rounded-lg border border-indigo-200 flex items-center gap-1.5 transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>Open Full Details</span>
+                </Link>
+
+                {canUserCancelApprovedRequest(activeRequest, user) && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCancelModal(true)}
+                    className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Ban className="w-3.5 h-3.5" />
+                    <span>Cancel Approval</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => handleCopy(activeRequest.approval_no || activeRequest.request_no || activeRequest.id, 'id')}
@@ -1074,6 +1097,20 @@ export const HeadTrackingPage: React.FC = () => {
           storagePath={previewSignedDoc.path}
           fileName={previewSignedDoc.name}
           approvalNo={activeRequest?.approval_no}
+        />
+      )}
+
+      {/* Cancel Approval Modal */}
+      {showCancelModal && activeRequest && (
+        <CancelApprovalModal
+          isOpen={true}
+          onClose={() => setShowCancelModal(false)}
+          request={activeRequest}
+          onCancel={async (reason, voice) => {
+            const res = await cancelApprovedRequest(activeRequest.id, reason, voice);
+            if (!res.success) throw new Error(res.error || 'Failed to cancel approval');
+            await executeSearch(activeRequest.request_no || activeRequest.id);
+          }}
         />
       )}
     </div>
