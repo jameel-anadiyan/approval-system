@@ -56,7 +56,7 @@ export const EditDisbursementEntryModal: React.FC<EditDisbursementEntryModalProp
     (e) => e.id !== entry.id && e.status !== 'cancelled'
   );
   const otherReserved = otherEntries
-    .filter((e) => ['pending', 'pending_approval', 'approved'].includes(e.status))
+    .filter((e) => ['pending', 'pending_approval', 'approved', 'on_hold'].includes(e.status))
     .reduce((s, e) => s + entryOutstanding(e) + (e.tds_settled ? 0 : Number(e.tds_amount || 0)), 0);
   const availableBalance = Math.max(
     0,

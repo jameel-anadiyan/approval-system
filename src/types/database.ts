@@ -571,15 +571,17 @@ export const entryHasBalanceAwaitingApproval = (
   e: Pick<DisbursementEntry, 'amount' | 'paid_amount' | 'status'>
 ) => (e.status === 'pending_approval' || e.status === 'pending') && Number(e.paid_amount || 0) > 0 && entryOutstanding(e) > 0;
 
-/** Entry amount + TDS + adjustment of all live entries. */
+/** Entry amount + TDS + adjustment of all live entries (rejected unpaid amount excluded). */
 export const entriesTotal = (entries: DisbursementEntry[] = []) =>
   round2(
     entries
       .filter((e) => e.status !== 'cancelled')
-      .reduce(
-        (s, e) => s + Number(e.amount || 0) + Number(e.adjustment_amount || 0) + Number(e.tds_amount || 0),
-        0
-      )
+      .reduce((s, e) => {
+        if (e.status === 'rejected') {
+          return s + Number(e.paid_amount || 0) + Number(e.adjustment_amount || 0);
+        }
+        return s + Number(e.amount || 0) + Number(e.adjustment_amount || 0) + Number(e.tds_amount || 0);
+      }, 0)
   );
 
 /**

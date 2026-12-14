@@ -1,10 +1,13 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Modal } from '../common/Modal';
 import { DisbursementEntry, RequestRecord, entriesTotal, entryAvailable } from '../../types/database';
 import { formatINR } from '../../lib/formatters';
 import { errMsg } from '../../lib/errorUtils';
-import { PlusCircle, ShieldAlert, Check, FileText, Percent, AlertCircle, AlertTriangle, RotateCcw, Banknote, Landmark, CheckCircle2 } from 'lucide-react';
+import { PlusCircle, ShieldAlert, Check, FileText, Percent, AlertCircle, AlertTriangle, RotateCcw, Banknote, Landmark, CheckCircle2, Loader2 } from 'lucide-react';
 import { PasskeyField, isValidPasskey } from '../common/PasskeyField';
+import { useAuth } from '../../context/AuthContext';
+import { useRequests } from '../../context/RequestContext';
+import { supabase } from '../../lib/supabase';
 
 interface AddDisbursementEntryModalProps {
   isOpen: boolean;
@@ -26,7 +29,17 @@ export const AddDisbursementEntryModal: React.FC<AddDisbursementEntryModalProps>
   request,
   onAddEntry,
 }) => {
-  const existingEntries: DisbursementEntry[] = (request.disbursement_entries || []).filter(
+  const { isBackendConnected } = useAuth();
+  const { refreshRequests } = useRequests();
+
+  const [liveEntries, setLiveEntries] = useState<DisbursementEntry[] | null>(null);
+  const [liveAmount, setLiveAmount] = useState<number | null>(null);
+  const [livePaidAmount, setLivePaidAmount] = useState<number | null>(null);
+  const [isSyncingLive, setIsSyncingLive] = useState<boolean>(false);
+
+  const effectiveAmount = liveAmount ?? Number(request.amount || 0);
+  const effectivePaidAmount = livePaidAmount ?? Number(request.paid_amount || 0);
+  const existingEntries: DisbursementEntry[] = (liveEntries ?? request.disbursement_entries ?? []).filter(
     (e) => e.status !== 'cancelled'
   );
 
@@ -36,7 +49,11 @@ export const AddDisbursementEntryModal: React.FC<AddDisbursementEntryModalProps>
 
   const totalEntered = entriesTotal(existingEntries);
   // Balance available for new entries = approved - paid/adjusted - unpaid entries
-  const remainingUnentered = entryAvailable(request);
+  const remainingUnentered = entryAvailable({
+    amount: effectiveAmount,
+    paid_amount: effectivePaidAmount,
+    disbursement_entries: existingEntries,
+  });
 
   const [entryType, setEntryType] = useState<'cash' | 'bank' | 'old_balance'>(
     request.disbursement_mode === 'cash' ? 'cash' : 'bank'
@@ -52,6 +69,80 @@ export const AddDisbursementEntryModal: React.FC<AddDisbursementEntryModalProps>
   const [notes, setNotes] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+
+  const syncLiveRequestBalance = useCallback(async () => {
+    if (!isBackendConnected || !request.id) return;
+    setIsSyncingLive(true);
+    try {
+      const [entriesRes, reqRes] = await Promise.all([
+        supabase
+          .from('disbursement_entries')
+          .select('*')
+          .eq('request_id', request.id)
+          .order('entry_no', { ascending: true }),
+        supabase
+          .from('requests')
+          .select('id, amount, paid_amount, status')
+          .eq('id', request.id)
+          .maybeSingle(),
+      ]);
+
+      let freshEntries: DisbursementEntry[] | null = null;
+      if (!entriesRes.error && entriesRes.data) {
+        freshEntries = entriesRes.data.map((e: any) => {
+          const isHeld =
+            e.status === 'on_hold' ||
+            Boolean(e.held_at && (!e.paid_at || Number(e.paid_amount || 0) === 0));
+          return {
+            ...e,
+            status: isHeld ? ('on_hold' as const) : e.status,
+            amount: Number(e.amount || 0),
+            adjustment_amount: Number(e.adjustment_amount ?? 0),
+            tds_amount: Number(e.tds_amount ?? 0),
+            paid_amount: Number(e.paid_amount ?? 0),
+            approved_amount:
+              e.approved_amount === null || e.approved_amount === undefined
+                ? null
+                : Number(e.approved_amount),
+          } as DisbursementEntry;
+        });
+        setLiveEntries(freshEntries);
+      }
+
+      const freshAmt = !reqRes.error && reqRes.data ? Number(reqRes.data.amount || 0) : Number(request.amount || 0);
+      const freshPaid = !reqRes.error && reqRes.data ? Number(reqRes.data.paid_amount || 0) : Number(request.paid_amount || 0);
+      if (!reqRes.error && reqRes.data) {
+        setLiveAmount(freshAmt);
+        setLivePaidAmount(freshPaid);
+      }
+
+      if (freshEntries) {
+        const activeFresh = freshEntries.filter((e) => e.status !== 'cancelled');
+        const freshAvail = entryAvailable({
+          amount: freshAmt,
+          paid_amount: freshPaid,
+          disbursement_entries: activeFresh,
+        });
+        const cachedCount = (request.disbursement_entries || []).filter((e) => e.status !== 'cancelled').length;
+        if (activeFresh.length !== cachedCount || Math.abs(freshPaid - Number(request.paid_amount || 0)) > 0.005) {
+          refreshRequests();
+        }
+        setAmountStr((prev) => {
+          if (amountTouched) return prev;
+          return freshAvail > 0 ? freshAvail.toFixed(2) : '0';
+        });
+      }
+    } catch {
+      // Keep local values if offline
+    } finally {
+      setIsSyncingLive(false);
+    }
+  }, [isBackendConnected, request.id, request.amount, request.paid_amount, request.disbursement_entries, amountTouched, refreshRequests]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    syncLiveRequestBalance();
+  }, [isOpen, request.id]);
 
   const round2 = (n: number) => Math.round(n * 100) / 100;
   const rawAdjustment = round2(parseFloat(adjustmentStr) || 0);
@@ -163,6 +254,7 @@ export const AddDisbursementEntryModal: React.FC<AddDisbursementEntryModalProps>
       onClose();
     } catch (err: unknown) {
       setError(errMsg(err));
+      await syncLiveRequestBalance();
     } finally {
       setIsSubmitting(false);
     }
@@ -184,6 +276,20 @@ export const AddDisbursementEntryModal: React.FC<AddDisbursementEntryModalProps>
           </div>
         )}
 
+        {!isSyncingLive && remainingUnentered <= 0 && (
+          <div className="p-3 bg-amber-50 border border-amber-300 text-amber-900 text-xs rounded-xl flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-bold block">All approved balance has already been entered</span>
+              <span>
+                {existingEntries.length > 0
+                  ? `${existingEntries.length} disbursement ${existingEntries.length === 1 ? 'entry' : 'entries'} (${formatINR(totalEntered)}) already exist for this request.`
+                  : `This request has ₹0.00 remaining balance available for new entries.`}
+              </span>
+            </div>
+          </div>
+        )}
+
         {/* Request amount breakdown */}
         <div className="grid grid-cols-3 gap-2 text-center">
           <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 min-w-0">
@@ -191,12 +297,13 @@ export const AddDisbursementEntryModal: React.FC<AddDisbursementEntryModalProps>
               Approved
             </span>
             <span className="text-xs sm:text-sm font-extrabold text-slate-900 break-words">
-              {formatINR(request.amount)}
+              {formatINR(effectiveAmount)}
             </span>
           </div>
           <div className="rounded-xl bg-sky-50 border border-sky-200 p-2.5 min-w-0">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-sky-700 block">
-              Entered ({existingEntries.length})
+            <span className="text-[10px] font-bold uppercase tracking-wider text-sky-700 flex items-center justify-center gap-1">
+              <span>Entered ({existingEntries.length})</span>
+              {isSyncingLive && <Loader2 className="w-2.5 h-2.5 animate-spin text-sky-600" />}
             </span>
             <span className="text-xs sm:text-sm font-extrabold text-sky-800 break-words">
               {formatINR(totalEntered)}
@@ -625,6 +732,8 @@ export const AddDisbursementEntryModal: React.FC<AddDisbursementEntryModalProps>
             id="submit-entry-button"
             disabled={
               isSubmitting ||
+              isSyncingLive ||
+              remainingUnentered <= 0 ||
               (isFullOldBalance
                 ? parsedAdjustment <= 0
                 : parsedAmount + parsedAdjustment <= 0 || overLimit || adjustmentInvalid || tdsMissing) ||

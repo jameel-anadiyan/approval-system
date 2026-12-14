@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useRequests } from '../../context/RequestContext';
 import { useDirectory, fetchActiveEntryOfficers, isEntryCheckingUser } from '../../lib/directory';
 import { supabase } from '../../lib/supabase';
+import { fetchAllPages } from '../../lib/supabasePagination';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Modal } from '../../components/common/Modal';
 import {
@@ -129,10 +130,16 @@ export const EntryApprovalsPage: React.FC = () => {
     if (!isBackendConnected) return;
     setIsDirectLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('disbursement_entries')
-        .select('*, request:requests(*, requester:profiles!requester_id(id, full_name, designation, photo_path), department:departments(*), signed_files(*))')
-        .order('created_at', { ascending: false });
+      const { data, error } = await fetchAllPages<any>((from, to) =>
+        supabase
+          .from('disbursement_entries')
+          .select(
+            '*, request:requests(*, requester:profiles!requester_id(id, full_name, designation, photo_path), department:departments(*), signed_files(*))'
+          )
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .range(from, to)
+      );
 
       if (error) {
         console.warn('Direct disbursement entries fetch notice:', error.message);

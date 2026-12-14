@@ -21,6 +21,7 @@ import {
   isSpecialRequestType,
 } from '../types/database';
 import { supabase, invokeEdgeFunction } from '../lib/supabase';
+import { fetchAllPages } from '../lib/supabasePagination';
 import { useAuth } from './AuthContext';
 import { MOCK_REQUESTS, MOCK_USERS, MOCK_REGIONS } from '../lib/mockData';
 import { loadThreshold } from '../lib/directory';
@@ -456,12 +457,16 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
       let data: any[] | null = null;
       let error: any = null;
 
-      const res = await supabase
-        .from('requests')
-        .select(
-          '*, routing_clerk_ids, department:departments(*), requester:profiles!requester_id(id, full_name, designation, photo_path, whatsapp_number), files:request_files!request_files_request_id_fkey(*), signed_files(*), actions:request_actions(*), payments:request_payments(*), consultations:head_consultations(*, head:profiles!head_id(id, full_name, designation, photo_path))'
-        )
-        .order('created_at', { ascending: false });
+      const res = await fetchAllPages<any>((from, to) =>
+        supabase
+          .from('requests')
+          .select(
+            '*, routing_clerk_ids, department:departments(*), requester:profiles!requester_id(id, full_name, designation, photo_path, whatsapp_number), files:request_files!request_files_request_id_fkey(*), signed_files(*), actions:request_actions(*), payments:request_payments(*), consultations:head_consultations(*, head:profiles!head_id(id, full_name, designation, photo_path))'
+          )
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .range(from, to)
+      );
 
       if (!res.error && res.data) {
         data = res.data;
@@ -469,22 +474,30 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
         error = res.error;
         console.warn('Initial requests load error:', res.error?.message);
         // Fallback without consultations in case that has an issue
-        const coreRes = await supabase
-          .from('requests')
-          .select(
-            '*, department:departments(*), requester:profiles!requester_id(id, full_name, designation, photo_path, whatsapp_number), files:request_files!request_files_request_id_fkey(*), signed_files(*), actions:request_actions(*), payments:request_payments(*)'
-          )
-          .order('created_at', { ascending: false });
+        const coreRes = await fetchAllPages<any>((from, to) =>
+          supabase
+            .from('requests')
+            .select(
+              '*, department:departments(*), requester:profiles!requester_id(id, full_name, designation, photo_path, whatsapp_number), files:request_files!request_files_request_id_fkey(*), signed_files(*), actions:request_actions(*), payments:request_payments(*)'
+            )
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: false })
+            .range(from, to)
+        );
         if (!coreRes.error && coreRes.data) {
           data = coreRes.data;
           error = null;
         } else {
           console.warn('Secondary requests load error:', coreRes.error?.message);
           // Safe basic fallback with essential relations
-          const basicRes = await supabase
-            .from('requests')
-            .select('*, department:departments(*), requester:profiles!requester_id(id, full_name, designation, photo_path)')
-            .order('created_at', { ascending: false });
+          const basicRes = await fetchAllPages<any>((from, to) =>
+            supabase
+              .from('requests')
+              .select('*, department:departments(*), requester:profiles!requester_id(id, full_name, designation, photo_path)')
+              .order('created_at', { ascending: false })
+              .order('id', { ascending: false })
+              .range(from, to)
+          );
           if (!basicRes.error && basicRes.data) {
             data = basicRes.data;
             error = null;
@@ -495,10 +508,14 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
       // Safe standalone fetch for disbursement clarifications so missing table/schema never blocks request list loading
       if (!error && data && data.length > 0) {
         try {
-          const { data: clarifs, error: clarifErr } = await supabase
-            .from('disbursement_clarifications')
-            .select('*')
-            .order('created_at', { ascending: false });
+          const { data: clarifs, error: clarifErr } = await fetchAllPages<any>((from, to) =>
+            supabase
+              .from('disbursement_clarifications')
+              .select('*')
+              .order('created_at', { ascending: false })
+              .order('id', { ascending: false })
+              .range(from, to)
+          );
           if (!clarifErr && clarifs && clarifs.length > 0) {
             const map = new Map<string, DisbursementClarification[]>();
             clarifs.forEach((c: any) => {
@@ -514,12 +531,16 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
           // Table not yet migrated; gracefully ignored so requests still display!
         }
 
-        // Safe standalone fetch for disbursement entries
+        // Safe standalone fetch for disbursement entries (paginated so >1000 rows are never truncated by PostgREST)
         try {
-          const { data: entries, error: entryErr } = await supabase
-            .from('disbursement_entries')
-            .select('*')
-            .order('entry_no', { ascending: true });
+          const { data: entries, error: entryErr } = await fetchAllPages<any>((from, to) =>
+            supabase
+              .from('disbursement_entries')
+              .select('*')
+              .order('created_at', { ascending: true })
+              .order('id', { ascending: true })
+              .range(from, to)
+          );
           if (entryErr) {
             console.error('disbursement_entries load error:', entryErr.message);
           }
@@ -543,10 +564,14 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
         // Safe standalone fetch for head_consultations so nested select issues or schema caching never lose consultations
         try {
-          const { data: consults, error: consultErr } = await supabase
-            .from('head_consultations')
-            .select('*, head:profiles!head_id(id, full_name, designation, photo_path)')
-            .order('created_at', { ascending: true });
+          const { data: consults, error: consultErr } = await fetchAllPages<any>((from, to) =>
+            supabase
+              .from('head_consultations')
+              .select('*, head:profiles!head_id(id, full_name, designation, photo_path)')
+              .order('created_at', { ascending: true })
+              .order('id', { ascending: true })
+              .range(from, to)
+          );
 
           const consultMap = new Map<string, any[]>();
           if (!consultErr && consults && consults.length > 0) {
@@ -557,10 +582,14 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
             });
           } else if (consultErr) {
             // Fallback without embedded profiles
-            const { data: cFallback } = await supabase
-              .from('head_consultations')
-              .select('*')
-              .order('created_at', { ascending: true });
+            const { data: cFallback } = await fetchAllPages<any>((from, to) =>
+              supabase
+                .from('head_consultations')
+                .select('*')
+                .order('created_at', { ascending: true })
+                .order('id', { ascending: true })
+                .range(from, to)
+            );
             if (cFallback && cFallback.length > 0) {
               cFallback.forEach((c: any) => {
                 const list = consultMap.get(c.request_id) || [];
@@ -640,6 +669,16 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'requests' },
+        scheduleLiveRefresh
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'disbursement_entries' },
+        scheduleLiveRefresh
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'disbursement_clarifications' },
         scheduleLiveRefresh
       )
       .on(
@@ -1777,6 +1816,7 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }
         return { success: true, request_no: row?.request_no ?? undefined };
       } catch (err: unknown) {
+        await loadRequests(true);
         return { success: false, error: errMsg(err) };
       }
     }
@@ -1981,6 +2021,7 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
         await loadRequests();
         return { success: true };
       } catch (err: unknown) {
+        await loadRequests(true);
         return { success: false, error: errMsg(err) };
       }
     }
@@ -2084,6 +2125,7 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
         await loadRequests();
         return { success: true };
       } catch (err: unknown) {
+        await loadRequests(true);
         return { success: false, error: errMsg(err) };
       }
     }
@@ -2326,6 +2368,7 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
         await loadRequests();
         return { success: true };
       } catch (err: unknown) {
+        await loadRequests(true);
         return { success: false, error: errMsg(err) };
       }
     }
@@ -2381,6 +2424,7 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
         await loadRequests(true);
         return { success: true };
       } catch (err: unknown) {
+        await loadRequests(true);
         return { success: false, error: errMsg(err) };
       }
     }
@@ -2732,6 +2776,7 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }
         return { success: true };
       } catch (err: unknown) {
+        await loadRequests(true);
         return { success: false, error: errMsg(err) };
       }
     }
@@ -2795,6 +2840,7 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }
         return { success: true };
       } catch (err: unknown) {
+        await loadRequests(true);
         return { success: false, error: errMsg(err) };
       }
     }
@@ -3082,6 +3128,7 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
         return { success: true, approval_no: data?.approval_no };
       } catch (err: unknown) {
+        await loadRequests(true);
         return { success: false, error: errMsg(err) };
       }
     }
@@ -3417,6 +3464,7 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
         })();
         return { success: true, fully_paid: full };
       } catch (err: unknown) {
+        await loadRequests(true);
         return { success: false, error: errMsg(err) };
       }
     }
@@ -3608,6 +3656,7 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }
         return { success: true, entry_id: res?.entry_id, entry_no: res?.entry_no, fully_paid: !!res?.fully_paid };
       } catch (err: unknown) {
+        await loadRequests(true);
         return { success: false, error: errMsg(err) };
       }
     }
@@ -3726,6 +3775,7 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
         await loadRequests();
         return { success: true };
       } catch (err: unknown) {
+        await loadRequests(true);
         return { success: false, error: errMsg(err) };
       }
     }
@@ -3773,6 +3823,7 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
         await loadRequests();
         return { success: true };
       } catch (err: unknown) {
+        await loadRequests(true);
         return { success: false, error: errMsg(err) };
       }
     }
@@ -3822,6 +3873,7 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const res = data as { approved_count?: number } | null;
         return { success: true, approved_count: res?.approved_count ?? entryIds.length };
       } catch (err: unknown) {
+        await loadRequests(true);
         return { success: false, error: errMsg(err) };
       }
     }
@@ -3868,6 +3920,7 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
         await loadRequests();
         return { success: true };
       } catch (err: unknown) {
+        await loadRequests(true);
         return { success: false, error: errMsg(err) };
       }
     }
@@ -3925,6 +3978,7 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
         await loadRequests(true);
         return { success: true };
       } catch (err: unknown) {
+        await loadRequests(true);
         return { success: false, error: errMsg(err) };
       }
     }
@@ -3980,6 +4034,7 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
         await loadRequests(true);
         return { success: true };
       } catch (err: unknown) {
+        await loadRequests(true);
         return { success: false, error: errMsg(err) };
       }
     }
@@ -4037,6 +4092,7 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
         await loadRequests();
         return { success: true };
       } catch (err: unknown) {
+        await loadRequests(true);
         return { success: false, error: errMsg(err) };
       }
     }
@@ -4089,6 +4145,7 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
         await loadRequests(true);
         return { success: true };
       } catch (err: unknown) {
+        await loadRequests(true);
         return { success: false, error: errMsg(err) };
       }
     }
@@ -4705,6 +4762,7 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
         await loadRequests(true);
         return { success: true };
       } catch (err: unknown) {
+        await loadRequests(true);
         return { success: false, error: errMsg(err) };
       }
     }
@@ -4795,6 +4853,7 @@ export const RequestProvider: React.FC<{ children: React.ReactNode }> = ({ child
         await loadRequests(true);
         return { success: true };
       } catch (err: unknown) {
+        await loadRequests(true);
         return { success: false, error: errMsg(err) };
       }
     }
